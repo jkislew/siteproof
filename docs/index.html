@@ -1,0 +1,44 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SiteProof — construction milestones, verified by consensus</title>
+<style>body{font-family:system-ui;margin:0;background:#0b0b18;color:#f4f4ff}main{max-width:960px;margin:auto;padding:32px}h1{font-size:48px}.card{background:#17172e;border:1px solid #33335c;border-radius:16px;padding:20px;margin:16px 0}input,textarea{width:100%;padding:10px;margin:6px 0 14px;border-radius:8px;border:1px solid #444;background:#0f0f22;color:#fff}button{background:#110fff;color:#fff;border:0;padding:12px 18px;border-radius:10px;cursor:pointer;margin-right:8px}a{color:#00f0be}pre{white-space:pre-wrap}</style></head>
+<body><main><img src="logo.png" width="96" alt="SiteProof logo"><h1>SiteProof</h1>
+<p>Construction progress payments should not depend on one person's say-so. SiteProof registers weighted acceptance checks, contractors submit public evidence, and GenLayer validators independently fetch that evidence and reach consensus on completion. A deterministic gate returns READY, NEEDS_REVIEW, NOT_READY, or INCOMPLETE.</p>
+<div class="card"><h2>Live contract</h2><p id="status">Loading StudioNet state…</p><pre id="state"></pre>
+<p><a id="explorer" target="_blank">Explorer</a> · <a href="https://github.com/jkislew/siteproof" target="_blank">GitHub</a></p>
+<button id="connect">Connect wallet</button><span id="wallet"></span></div>
+<div class="card"><h2>1. Register project</h2>
+<label>Project name<input id="pname" value="Community Hall — Phase 2"></label>
+<label>Checks JSON<textarea id="checks" rows="5">[{"text":"Structural frame completed and documented in progress report","weight_bps":4000},{"text":"Roofing and weatherproofing installed per specification","weight_bps":3000},{"text":"Safety inspection note published with no critical findings","weight_bps":3000}]</textarea></label>
+<button id="register">Register project</button></div>
+<div class="card"><h2>2. Submit + verify milestone</h2>
+<label>Project ID<input id="pid" value="1"></label>
+<label>Milestone title<input id="mtitle" value="Phase 2 completion claim"></label>
+<label>Summary<textarea id="msummary">Contractor claims frame, roofing, and safety inspection are complete; evidence links document each check.</textarea></label>
+<label>Evidence URLs (one per line)<textarea id="evidence" rows="3">https://github.com/jkislew/siteproof</textarea></label>
+<button id="submit">Submit milestone</button>
+<label>Milestone ID<input id="mid" value="1"></label>
+<button id="verify">Verify by consensus</button><button id="read">Read verdict</button>
+<pre id="out"></pre></div>
+<p>SiteProof custodies no funds and does not replace licensed inspection or safety sign-off.</p></main>
+<script type="module">
+const CONTRACT="0xCB43792277795bd61903e47819334441A121b6F2";
+document.getElementById('explorer').href="https://explorer-studio.genlayer.com/address/"+CONTRACT;
+const {createClient,chains}=await import("https://esm.sh/genlayer-js@2.2.0");
+let read=createClient({chain:chains.studionet}), write=null, account=null;
+const out=document.getElementById('out');
+async function refresh(){try{let c=await read.readContract({address:CONTRACT,functionName:"get_counts",args:[]});
+let p=await read.readContract({address:CONTRACT,functionName:"get_project",args:[1n]});
+document.getElementById('status').textContent="Live on StudioNet · "+CONTRACT;
+document.getElementById('state').textContent=JSON.stringify({counts:c,seed_project:p},null,2);}catch(e){document.getElementById('status').textContent="Live read unavailable: "+e.message}}
+refresh();
+document.getElementById('connect').onclick=async()=>{let a=await window.ethereum.request({method:"eth_requestAccounts"});account=a[0];
+write=createClient({chain:chains.studionet,account,provider:window.ethereum});await write.connect("studionet");
+document.getElementById('wallet').textContent=account;};
+async function send(fn,args){if(!write){out.textContent="Connect wallet first.";return}
+out.textContent="Sending "+fn+"…";let est=await write.estimateTransactionFeesForWrite({address:CONTRACT,functionName:fn,args});let h=await write.writeContract({address:CONTRACT,functionName:fn,args,value:0n,fees:{distribution:est.distribution,feeValue:est.feeValue}});
+out.textContent="Tx "+h+"\nWaiting…";let r=await write.waitForTransactionReceipt({hash:h});out.textContent="Tx "+h+"\n"+JSON.stringify(r,null,2).slice(0,3000);refresh();}
+document.getElementById('register').onclick=()=>send("register_project",[pname.value,checks.value,80n,55n]);
+document.getElementById('submit').onclick=()=>send("submit_milestone",[BigInt(pid.value),mtitle.value,msummary.value,JSON.stringify(evidence.value.split(/\n+/).filter(Boolean))]);
+document.getElementById('verify').onclick=()=>send("verify_milestone",[BigInt(mid.value)]);
+document.getElementById('read').onclick=async()=>{out.textContent=JSON.stringify(await read.readContract({address:CONTRACT,functionName:"get_verdict",args:[BigInt(mid.value)]}),null,2)};
+</script></body></html>
