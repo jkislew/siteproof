@@ -545,12 +545,41 @@ when the evidence does not settle that check.
             leader = _parse_json_dict(leader_result.calldata)
             if not leader or "bands" not in leader:
                 return False
+            leader_completions = leader.get("completions")
+            if not isinstance(leader_completions, list):
+                return False
+            # Steward fix: never trust leader-supplied outcome/bands labels.
+            # Run the gate on the leader's own per-check completions inside
+            # the validator, require the labels to match that derivation,
+            # then compare the derived outcome/bands (not the labels) with
+            # this validator's independent assessment. This rejects a leader
+            # whose labels match the validator while its completions are
+            # inconsistent with both (which get_verdict would otherwise
+            # expose as a different verdict).
+            derived_outcome, _t, derived_unverified, derived_bands = _gate(
+                leader_completions, checks,
+                int(project.ready_threshold), int(project.review_threshold),
+            )
+            derived_bands_str = {str(n): b for n, b in derived_bands.items()}
+            if leader.get("outcome") != derived_outcome:
+                return False
+            if leader.get("bands") != derived_bands_str:
+                return False
+            if leader.get("unverified") != derived_unverified:
+                return False
             try:
                 mine = _parse_json_dict(assess())
             except Exception:
                 return False
-            if leader.get("outcome") != mine.get("outcome"):
+            mine_completions = mine.get("completions")
+            if not isinstance(mine_completions, list):
                 return False
-            return leader.get("bands") == mine.get("bands")
+            mine_outcome, _mt, _mu, mine_bands = _gate(
+                mine_completions, checks,
+                int(project.ready_threshold), int(project.review_threshold),
+            )
+            if derived_outcome != mine_outcome:
+                return False
+            return derived_bands == mine_bands
 
         return str(gl.vm.run_nondet_unsafe(assess, validator))

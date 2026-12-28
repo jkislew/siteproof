@@ -175,3 +175,19 @@ def test_double_completion_rejected(direct_vm, direct_deploy, direct_bob):
     contract.verify_milestone(1)
     with direct_vm.expect_revert("Only OPEN milestones"):
         contract.verify_milestone(1)
+
+
+def test_validator_rejects_derived_outcome_mismatch(direct_vm, direct_deploy, direct_bob):
+    # Steward regression: leader completions derive READY/strong; a
+    # validator whose own assessment is INCOMPLETE/unverified must
+    # reject, because derived bands/outcome are compared, not labels.
+    contract = setup_milestone(direct_vm, direct_deploy, direct_bob)
+    mock_pages(direct_vm)
+    direct_vm.mock_llm(r"construction milestone verification worker",
+                       _completions((1, 100), (2, 100), (3, 100)))
+    contract.verify_milestone(1)
+    assert contract.get_verdict(1)["outcome"] == "READY"
+    direct_vm.clear_mocks()
+    mock_pages(direct_vm)
+    direct_vm.mock_llm(r"construction milestone verification worker", PARTIAL)
+    assert direct_vm.run_validator() is False
